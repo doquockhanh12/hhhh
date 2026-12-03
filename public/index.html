@@ -28,7 +28,7 @@
       </section>
       <div class="main-grid">
         <section class="panel calculator">
-          <p class="section-kicker">KHÓA HỌC IE104 · v1.1.0</p>
+          <p class="section-kicker">KHÓA HỌC IE104</p>
           <h2>Tính học phí sau giảm</h2>
           <p class="muted">Các mức tiền là dữ liệu minh họa cho seminar.</p>
           <form id="quote-form">
@@ -36,7 +36,6 @@
               <label>Học phí gốc (đồng)<input id="price" name="price" type="number" value="100000" min="0" max="1000000000" step="1" inputmode="numeric" required></label>
               <label>Mức giảm (%)<input id="discount" name="discountPercent" type="number" value="10" min="0" max="100" step="1" inputmode="numeric" required></label>
             </div>
-            <button class="button secondary" id="seminar-offer" type="button" style="margin:12px 0;color:#166534;border:1px solid #86efac;background:#f0fdf4">MỚI · Áp dụng ưu đãi 10%</button>
             <div class="preview"><span>Ước tính trong trình duyệt</span><strong id="browser-total">Đang tính</strong></div>
             <button class="button primary" id="calculate" type="submit">Gọi API tính học phí</button>
           </form>

@@ -15,6 +15,6 @@ export function calculateQuote({ price, discountPercent } = {}) {
     throw new QuoteValidationError('Mức giảm phải là số nguyên từ 0 đến 100%.', 'INVALID_DISCOUNT');
   }
   // SEMINAR_SCENARIO_FORMULA: the controlled bug changes only - to + below.
-  const total = Math.round(price * (100 + discountPercent) / 100);
+  const total = Math.round(price * (100 - discountPercent) / 100);
   return { price, discountPercent, discountAmount: price - total, total, currency: 'VND' };
 }
