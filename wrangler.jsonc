@@ -1,0 +1,40 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // Dedicated seminar Workers. Every remote command must select --env.
+  "name": "ie104-seminar-local",
+  "main": "src/worker.mjs",
+  "compatibility_date": "2026-12-03",
+  "workers_dev": false,
+  "assets": {
+    "directory": "./dist/public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "vars": {
+    "ENVIRONMENT": "local",
+    "RELEASE_ID": "local",
+    "DEMO_INCIDENT": "none"
+  },
+  "env": {
+    "staging": {
+      "name": "ie104-seminar-staging",
+      "workers_dev": true,
+      "vars": {
+        "ENVIRONMENT": "staging",
+        "RELEASE_ID": "unreleased",
+        "DEMO_INCIDENT": "none"
+      },
+      "observability": { "enabled": true }
+    },
+    "production": {
+      "name": "ie104-seminar-production",
+      "workers_dev": true,
+      "vars": {
+        "ENVIRONMENT": "production",
+        "RELEASE_ID": "unreleased",
+        "DEMO_INCIDENT": "none"
+      },
+      "observability": { "enabled": true }
+    }
+  }
+}

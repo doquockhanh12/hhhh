@@ -1,0 +1,31 @@
+{
+  "name": "ie104-worker-release-demo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Dedicated IE104 seminar demo for real CI, Cloudflare Workers releases, smoke checks and rollback",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node scripts/local-server.mjs",
+    "dev:workers": "node scripts/dev.mjs",
+    "build": "node scripts/build.mjs",
+    "check": "node scripts/check.mjs",
+    "test": "node --test tests/quote.test.mjs tests/worker.test.mjs",
+    "test:integration": "node scripts/integration-http.mjs",
+    "test:e2e": "playwright test",
+    "record:e2e": "node scripts/record-e2e.mjs",
+    "export:videos": "node scripts/export-videos.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "monitor": "node scripts/monitor.mjs",
+    "scenario:bug": "node scripts/source-scenario.mjs bug",
+    "scenario:fix": "node scripts/source-scenario.mjs fix",
+    "deploy:staging": "wrangler deploy --env staging",
+    "deploy:production": "wrangler deploy --env production"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "wrangler": "4.170.0"
+  }
+}

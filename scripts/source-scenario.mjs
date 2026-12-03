@@ -1,0 +1,18 @@
+import { readFile, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const path = resolve(root, 'src/quote.mjs');
+const mode = process.argv[2];
+if (!['bug', 'fix'].includes(mode)) throw new Error('Use npm run scenario:bug or npm run scenario:fix.');
+const source = await readFile(path, 'utf8');
+const correct = 'const total = Math.round(price * (100 - discountPercent) / 100);';
+const incorrect = 'const total = Math.round(price * (100 + discountPercent) / 100);';
+const matches = [correct, incorrect].filter(text => source.includes(text));
+if (matches.length !== 1 || source.split(matches[0]).length !== 2) throw new Error('Formula was edited outside the controlled scenario. Refusing to overwrite it.');
+await writeFile(path, source.replace(matches[0], mode === 'bug' ? incorrect : correct), 'utf8');
+const result = spawnSync(process.execPath, [resolve(root, 'scripts/build.mjs')], { cwd: root, stdio: 'inherit' });
+if (result.status !== 0) process.exit(result.status || 1);
+console.log(mode === 'bug' ? 'Controlled defect installed: 100000 with 10% discount now returns 110000. npm test must fail.' : 'Formula restored: 100000 with 10% discount returns 90000. Run npm test to verify.');
+console.log('Source and local assets changed. No commit, push, remote test, or deployment was performed.');

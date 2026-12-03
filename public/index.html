@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Ứng dụng demo IE104 để kiểm chứng CI, phát hành Cloudflare Workers, giám sát và rollback bằng yêu cầu HTTP thật.">
+  <title>IE104 Release Lab — Demo phát hành web</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%232c55d7'/%3E%3Ctext x='20' y='28' font-size='25' text-anchor='middle' fill='white'%3EW%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./app.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">W</span><span>IE104 <strong>Release Lab</strong></span></a>
+      <span class="environment" id="environment">Đang đọc môi trường</span>
+    </header>
+    <main>
+      <section class="introduction">
+        <p class="eyebrow">SEMINAR GITHUB WORKFLOW & DEPLOYMENT</p>
+        <h1>Mỗi bản phát hành<br>đều có bằng chứng</h1>
+        <p class="lead">Thay đổi công thức, chạy kiểm tra, phát hành và quan sát ứng dụng bằng yêu cầu HTTP thật.</p>
+      </section>
+      <section class="release-bar" aria-label="Trạng thái bản phát hành">
+        <div><span class="meta-label">Bản phát hành</span><code id="release-id">Chưa xác nhận</code></div>
+        <div><span class="meta-label">Dịch vụ báo giá</span><span class="health" id="health-status" role="status">Đang kiểm tra</span></div>
+        <div><span class="meta-label">Kiểm tra gần nhất</span><span id="checked-at">Chưa có yêu cầu</span></div>
+        <button class="button secondary" id="refresh-health" type="button">Kiểm tra lại</button>
+      </section>
+      <div class="main-grid">
+        <section class="panel calculator">
+          <p class="section-kicker">KHÓA HỌC IE104</p>
+          <h2>Tính học phí sau giảm</h2>
+          <p class="muted">Các mức tiền là dữ liệu minh họa cho seminar.</p>
+          <form id="quote-form">
+            <div class="input-grid">
+              <label>Học phí gốc (đồng)<input id="price" name="price" type="number" value="100000" min="0" max="1000000000" step="1" inputmode="numeric" required></label>
+              <label>Mức giảm (%)<input id="discount" name="discountPercent" type="number" value="10" min="0" max="100" step="1" inputmode="numeric" required></label>
+            </div>
+            <div class="preview"><span>Ước tính trong trình duyệt</span><strong id="browser-total">Đang tính</strong></div>
+            <button class="button primary" id="calculate" type="submit">Gọi API tính học phí</button>
+          </form>
+          <p class="rule">Quy tắc mẫu: <strong>100.000đ giảm 10% phải còn 90.000đ.</strong></p>
+        </section>
+        <section class="panel result-panel" aria-live="polite" aria-labelledby="result-heading">
+          <div class="panel-heading"><h2 id="result-heading">Lần gọi API gần nhất</h2><span class="http-status" id="quote-http">Chưa gọi</span></div>
+          <div class="result-amount" id="server-total">—</div>
+          <p class="result-message" id="quote-message">Bấm nút để lấy kết quả từ Worker đang phục vụ.</p>
+          <dl class="response-meta"><div><dt>Release trả lời</dt><dd id="quote-release">—</dd></div><div><dt>Thời gian đo tại trình duyệt</dt><dd id="quote-duration">—</dd></div><div><dt>Request ID</dt><dd><code id="request-id">—</code></dd></div></dl>
+          <details><summary>Xem JSON phản hồi</summary><pre id="quote-json">Chưa có phản hồi từ API.</pre></details>
+        </section>
+      </div>
+      <section class="panel monitoring">
+        <div class="monitor-header"><div><p class="section-kicker">QUAN SÁT SAU PHÁT HÀNH</p><h2>Nhật ký kiểm tra trực tiếp</h2></div><label class="auto-label"><input id="auto-monitor" type="checkbox" checked>Tự kiểm tra mỗi 5 giây</label></div>
+        <p class="muted">Mỗi dòng là một lần gọi <code>GET /api/health</code>. Lịch sử chỉ tồn tại trong tab này.</p>
+        <div class="table-wrap"><table><thead><tr><th>Thời điểm</th><th>HTTP</th><th>Trạng thái</th><th>Release ID</th><th>Thời gian phản hồi</th></tr></thead><tbody id="health-history"><tr><td colspan="5">Đang chờ kết quả kiểm tra đầu tiên.</td></tr></tbody></table></div>
+      </section>
+      <aside class="note">Ứng dụng này là môi trường demo riêng. Các nhãn môi trường, release và mã HTTP lấy từ Worker. Giao diện không tạo điểm CI hoặc trạng thái triển khai giả.</aside>
+    </main>
+    <footer><span>Nhóm 7 · IE104 · Internet & Công nghệ Web</span><span>Cloudflare Workers + Static Assets</span></footer>
+  </div>
+  <noscript>Demo cần JavaScript để gọi API và hiển thị kết quả thực tế.</noscript>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
