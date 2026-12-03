@@ -22,8 +22,22 @@ test('Health/config chỉ trả cấu hình công khai và release đang phục 
   assert.equal(health.status, 200);
   assert.equal((await health.json()).status, 'ok');
   const config = await (await worker.fetch(make('/api/config'), normal)).json();
-  assert.deepEqual(Object.keys(config).sort(), ['apiBase', 'demoOnly', 'environment', 'observedAt', 'releaseId', 'requestId', 'runtime']);
+  assert.deepEqual(Object.keys(config).sort(), ['apiBase', 'demoOnly', 'environment', 'observedAt', 'releaseId', 'requestId', 'runtime', 'versionId']);
+  assert.equal(config.versionId, null);
   assert.ok(!JSON.stringify(config).includes('must-not-appear'));
+});
+test('Version metadata chỉ công khai UUID thật, không phát sinh ID hoặc lộ trường khác', async () => {
+  const id = 'eae60619-4770-4c62-b15b-863daaf74bf9';
+  for (const path of ['/api/health', '/api/config', '/api/courses', '/api/missing']) {
+    const data = await (await worker.fetch(make(path), { ...normal, CF_VERSION_METADATA: { id, tag: 'private-test-tag', extraSecret: 'do-not-publish' } })).json();
+    assert.equal(data.versionId, id);
+    assert.ok(!JSON.stringify(data).includes('private-test-tag'));
+    assert.ok(!JSON.stringify(data).includes('do-not-publish'));
+  }
+  for (const invalid of ['', 'not-a-version', { id }, null]) {
+    const data = await (await worker.fetch(make('/api/config'), { ...normal, CF_VERSION_METADATA: { id: invalid } })).json();
+    assert.equal(data.versionId, null);
+  }
 });
 test('Lỗi cấu hình có chủ đích làm API và health trả 503', async () => {
   const incident = { ...normal, DEMO_INCIDENT: 'quote-unavailable' };

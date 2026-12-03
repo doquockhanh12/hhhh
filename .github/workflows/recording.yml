@@ -1,0 +1,92 @@
+name: Record actual remote demo without deployment credentials
+
+on:
+  push:
+    branches: ['demo/record-*']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ie104-seminar-recordings
+  cancel-in-progress: false
+
+jobs:
+  recording:
+    name: recording
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout trusted recording controls from main
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - name: Record the request context
+        run: node scripts/release-record.mjs --phase remote-recording-only
+      - name: Verify the explicit manifest at the pushed commit
+        id: request
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/release-observe.mjs recording-config
+      - name: Checkout the exact recorded application version
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ steps.request.outputs.release_sha }}
+          path: candidate
+          persist-credentials: false
+      - name: Install pinned browser recording dependencies
+        working-directory: candidate
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Confirm the real remote state before browser recording
+        env:
+          ENVIRONMENT: ${{ steps.request.outputs.environment }}
+          RELEASE_SHA: ${{ steps.request.outputs.release_sha }}
+          OBSERVED_STATE: ${{ steps.request.outputs.state == 'healthy' && 'healthy' || 'incident' }}
+        run: node scripts/release-observe.mjs state --environment "$ENVIRONMENT" --sha "$RELEASE_SHA" --state "$OBSERVED_STATE" --timeout-ms 120000
+      - name: Record the actual healthy or incident interaction
+        if: steps.request.outputs.state != 'recovery'
+        working-directory: candidate
+        env:
+          CI: 'true'
+          BASE_URL: ${{ steps.request.outputs.url }}
+          EXPECTED_ENVIRONMENT: ${{ steps.request.outputs.environment }}
+          EXPECTED_RELEASE_ID: ${{ steps.request.outputs.release_sha }}
+          EXPECTED_STATE: ${{ steps.request.outputs.state }}
+        run: npm run record:e2e
+      - name: Recovery recorder observed real HTTP 503
+        id: recovery_ready
+        if: steps.request.outputs.state == 'recovery'
+        env:
+          CI: 'true'
+          BASE_URL: ${{ steps.request.outputs.url }}
+          EXPECTED_ENVIRONMENT: ${{ steps.request.outputs.environment }}
+          EXPECTED_RELEASE_ID: ${{ steps.request.outputs.release_sha }}
+          EXPECTED_INCIDENT_RELEASE_ID: ${{ steps.request.outputs.release_sha }}
+          EXPECTED_STATE: recovery
+          RECOVERY_TIMEOUT_MS: '450000'
+        run: node scripts/release-recording.mjs start-recovery --project candidate
+      - name: Await external rollback and finalized recovery video
+        if: steps.request.outputs.state == 'recovery'
+        run: node scripts/release-recording.mjs await-recovery
+      - name: Preserve actual HTTP and browser evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: remote-recording-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/
+            candidate/evidence/
+            candidate/test-results/
+            candidate/playwright-report/
+          if-no-files-found: warn
+          retention-days: 14

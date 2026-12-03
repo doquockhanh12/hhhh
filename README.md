@@ -1,39 +1,31 @@
 # IE104 Release Lab
 
-Ứng dụng seminar nhỏ để nhìn rõ đường đi từ **local → CI → staging → production**, và cách phát hiện, khôi phục một sự cố có kiểm soát.
+Website seminar để nhìn rõ **local → kiểm thử → staging → production**, rồi theo dõi sự cố và khôi phục phiên bản tốt.
 
-**Repo:** https://github.com/doquockhanh12/hhhh
+Repository: [doquockhanh12/hhhh](https://github.com/doquockhanh12/hhhh).
 
-## Một quy tắc, đủ để thấy lỗi
+## Một quy tắc dễ kiểm chứng
 
-**100.000đ giảm 10% phải còn 90.000đ.**
+**100.000đ giảm 10% phải còn 90.000đ.** Website gọi API thật và hiển thị kết quả, mã HTTP, môi trường, source SHA và request ID nhận từ server. Nhật ký sức khỏe gọi `/api/health` mỗi 5 giây. Khóa học và số tiền là dữ liệu minh họa.
 
-Website gửi yêu cầu đến `POST /api/quote` và hiển thị số tiền, mã HTTP, release SHA và request ID thực sự nhận được. Nhật ký trên trang gọi `GET /api/health` mỗi 5 giây. Số tiền và khóa học là dữ liệu minh họa.
+| Môi trường | Nơi chạy | Vai trò |
+| --- | --- | --- |
+| Local/dev | Node adapter hoặc Wrangler local | Sửa code và kiểm thử sớm |
+| Staging | Worker `hhhh-staging`, nhánh `develop` | Kiểm chứng bản sắp phát hành trên Cloudflare |
+| Production demo | Worker `hhhh`, nhánh `main` | Chạy bản đã qua staging; quay sự cố và rollback |
 
-| Môi trường | Chạy ở đâu | Mục đích |
-|---|---|---|
-| Local / Dev | Node adapter hoặc Wrangler local trên máy phát triển | Thử thay đổi và chạy test trước khi push |
-| Staging | Worker riêng `ie104-seminar-staging` | Kiểm tra bản phát hành trên hạ tầng Cloudflare |
-| Production demo | Worker riêng `ie104-seminar-production` | Chạy bản đã qua staging; diễn tập sự cố và rollback |
-
-Hai Worker không dùng cơ sở dữ liệu, không có dữ liệu người dùng thật. Nhãn môi trường và release trên giao diện lấy từ API, không phải nút giả lập trạng thái CI.
+URL đích: [staging](https://hhhh-staging.dquockhanh2006.workers.dev) và [production](https://hhhh.dquockhanh2006.workers.dev). Hai Worker riêng, không dùng database. Trạng thái trên giao diện lấy từ API; không có nút đổi giả kết quả CI.
 
 ## Chạy local
 
-Yêu cầu Node.js 24 và npm.
+Yêu cầu Node.js 24 và npm:
 
 ```bash
 npm ci
 npm run dev
 ```
 
-`npm run dev` là Node HTTP adapter dùng chính `Worker.fetch` và static assets của ứng dụng. Nó giúp mở giao diện local, nhưng **không thay thế kiểm tra runtime workerd**. Để chạy runtime Workers trên máy có hỗ trợ:
-
-```bash
-npm run dev:workers
-```
-
-## Kiểm thử và tạo lỗi có chủ đích
+`dev` là Node HTTP adapter thực thi cùng `Worker.fetch`. Chạy runtime Workers trên máy hỗ trợ bằng `npm run dev:workers`. HTTP integration và video local trong GitHub Actions dùng workerd thật.
 
 ```bash
 npm run check
@@ -45,46 +37,35 @@ npm run scenario:fix
 npm test
 ```
 
-`scenario:bug` đổi phép trừ thành phép cộng trong cùng module mà API, trình duyệt và test sử dụng. Bộ test kiểm tra cả giá trị 90.000, biên 0%/100%, dữ liệu đầu vào, phản hồi Worker, lỗi cấu hình và việc không làm lộ secret qua API công khai. Luôn chạy `scenario:fix` trước khi chuẩn bị bản phát hành tốt.
+`scenario:bug` đổi phép trừ thành phép cộng trong module dùng chung: kết quả thành 110.000đ và test phải đỏ. `scenario:fix` khôi phục quy tắc đúng.
 
-## Pipeline
+## GitHub kiểm tra, Cloudflare phát hành
 
-1. Push `develop` chạy kiểm tra source, unit/handler test, build, HTTP integration trên workerd và kiểm thử trình duyệt có video.
-2. CI đạt yêu cầu mới được deploy staging; sau đó kiểm tra HTTPS, môi trường và đúng release SHA.
-3. Đưa đúng SHA đã qua staging lên `main` để kích hoạt production. Workflow xác minh kết quả staging trước khi deploy.
-4. Sau deploy, smoke test và video trình duyệt xác nhận dịch vụ đang phục vụ. Một bước deploy thành công tự nó chưa xác nhận chức năng đúng.
-5. Diễn tập sự cố chỉ nhắm vào Worker production demo riêng. Ghi lại version tốt trước khi gây HTTP 503; rollback về đúng version đó rồi kiểm tra HTTP 200.
+1. Push `develop`: GitHub chạy audit dependency, cú pháp, unit/handler, build, HTTP integration, E2E có video và kiểm tra bundle.
+2. Cloudflare Builds chờ job `ci` thành công cho **đúng SHA**, rồi deploy `hhhh-staging`.
+3. Job `deploy_staging` chờ URL thật đúng môi trường/SHA/version, chạy smoke và quay trình duyệt. Toàn workflow xanh mới đủ bằng chứng staging.
+4. Fast-forward `main` tới chính SHA đã qua staging. Job `verify_release` kiểm tra run, artifact và staging đang hoạt động; native production build chờ job này trước khi deploy.
+5. Job `deploy_production` kiểm tra HTTPS và quay video production thật. Lệnh deploy thành công chưa tự chứng minh chức năng đúng.
 
-Nhánh `demo/ci-*` dùng khi chỉ cần diễn tập CI mà không deploy. Workflow và mã hỗ trợ nằm trong `.github/workflows/` và `scripts/release-*.mjs`.
+Cloudflare giữ build token trong kết nối Builds. **Luồng chính không yêu cầu Cloudflare secrets trong GitHub.** Đặt lệnh build/deploy và tắt Preview Builds theo [NATIVE-BUILDS.md](docs/NATIVE-BUILDS.md) trước khi đưa source lên nhánh được theo dõi.
 
-## Kết nối Cloudflare một lần
+Nếu cấu hình Required reviewers cho environment `production`, vị trí chờ duyệt là job `verify_release`, trước native deploy. Tên environment tự nó không tạo người duyệt. Lỗi, timeout hoặc kết quả không xác minh được đều chặn phát hành.
 
-Trong repo, mở **Settings → Secrets and variables → Actions** và tạo hai repository secrets:
+## Sự cố và video
 
-| Tên secret | Giá trị |
-|---|---|
-| `CLOUDFLARE_ACCOUNT_ID` | ID tài khoản chứa các Worker demo |
-| `CLOUDFLARE_API_TOKEN` | Token được cấp quyền deploy các Worker demo trong tài khoản đó |
+Lưu version UUID đang khỏe, tạo lỗi cấu hình `DEMO_INCIDENT=quote-unavailable` trên Worker demo, quan sát HTTP 503, rồi chuyển về version tốt đã lưu. Workflow `recording.yml` chỉ quay thao tác và phản hồi HTTP; thao tác Cloudflare được thực hiện riêng trong phạm vi chủ tài khoản cho phép.
 
-Token cần đủ quyền tạo hai Worker ở lần deploy đầu tiên. Khi dùng Worker đã tạo sẵn, có thể thu hẹp phạm vi quyền. Không ghi token vào mã nguồn, `.env.example`, commit, log hoặc chat.
+Artifact GitHub giữ log, HTTP response, run/commit, trace và video cả ca thành công lẫn thất bại. Video recovery giữ cùng browser context từ 503 đến 200. Xem [quy trình CI/CD](docs/CI-CD.md) và [hướng dẫn video](docs/RECORDINGS.md).
 
-URL `workers.dev` được lấy từ kết quả triển khai thực tế. Không cần tự đoán URL hay thêm custom domain. Nếu bạn bật required reviewers cho GitHub environment `production`, job sẽ chờ người được cấu hình phê duyệt; riêng tên `environment: production` không tự tạo người duyệt.
+Hai workflow `incident.yml` và `rollback.yml` là tùy chọn dispatch thủ công cho người tự cấu hình Cloudflare secrets; không phải đường quay demo dùng kết nối Builds hiện tại.
 
-## Video và bằng chứng
+Rollback phục hồi version Worker, không hoàn tác database hay source Git. Demo minh họa monitoring bằng HTTP và Workers Logs; không tuyên bố đã tích hợp Firebase Analytics hoặc Crashlytics.
 
-Các workflow lưu artifact chứa log, JSON phản hồi HTTP, thông tin commit/run và video E2E. Video dùng chế độ lưu cả ca thành công lẫn thất bại. Tên artifact có run ID để đối chiếu với lần chạy GitHub Actions.
+## Tài liệu
 
-Video kiểm thử ghi thao tác của trình duyệt trên ứng dụng thật. Log và trạng thái CI phải được đọc từ đúng run; không dùng một màn hình xanh mô phỏng để thay thế bằng chứng.
-
-## Giới hạn của bài demo
-
-Rollback phục hồi phiên bản Worker, không đảo ngược dữ liệu ngoài Worker và không tự sửa source Git. Demo không dùng database để phần khôi phục dễ quan sát; dự án có database cần thêm kế hoạch migration và tương thích dữ liệu.
-
-Các URL triển khai, run ID, commit và video được cập nhật từ lần chạy thực tế. Việc có file workflow trong repo chưa có nghĩa là Cloudflare đã được kết nối hoặc deployment đã thành công.
-
-## Tài liệu chính thức
-
-- [Cloudflare Workers với GitHub Actions](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/)
-- [Rollback phiên bản Worker](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/)
-- [Ghi video bằng Playwright Test](https://playwright.dev/docs/videos)
-- [Mô tả kỹ thuật của ứng dụng](README_TECHNICAL.md)
+- [Mô tả ứng dụng](README_TECHNICAL.md)
+- [Native Builds và gate của đúng commit](docs/NATIVE-BUILDS.md)
+- [Cloudflare Builds configuration](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/)
+- [Wrangler environments với Builds](https://developers.cloudflare.com/workers/ci-cd/builds/advanced-setups/)
+- [Rollback Worker](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/)
+- [Playwright video](https://playwright.dev/docs/videos)

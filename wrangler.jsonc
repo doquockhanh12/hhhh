@@ -5,6 +5,7 @@
   "main": "src/worker.mjs",
   "compatibility_date": "2026-12-03",
   "workers_dev": false,
+  "version_metadata": { "binding": "CF_VERSION_METADATA" },
   "assets": {
     "directory": "./dist/public",
     "binding": "ASSETS",
@@ -17,24 +18,34 @@
   },
   "env": {
     "staging": {
-      "name": "ie104-seminar-staging",
+      "name": "hhhh-staging",
       "workers_dev": true,
+      "version_metadata": { "binding": "CF_VERSION_METADATA" },
       "vars": {
         "ENVIRONMENT": "staging",
         "RELEASE_ID": "unreleased",
         "DEMO_INCIDENT": "none"
       },
-      "observability": { "enabled": true }
+      "observability": {
+        "enabled": true,
+        "logs": { "enabled": true, "head_sampling_rate": 1 },
+        "traces": { "enabled": true, "head_sampling_rate": 0.01 }
+      }
     },
     "production": {
-      "name": "ie104-seminar-production",
+      "name": "hhhh",
       "workers_dev": true,
+      "version_metadata": { "binding": "CF_VERSION_METADATA" },
       "vars": {
         "ENVIRONMENT": "production",
         "RELEASE_ID": "unreleased",
         "DEMO_INCIDENT": "none"
       },
-      "observability": { "enabled": true }
+      "observability": {
+        "enabled": true,
+        "logs": { "enabled": true, "head_sampling_rate": 1 },
+        "traces": { "enabled": true, "head_sampling_rate": 0.01 }
+      }
     }
   }
 }

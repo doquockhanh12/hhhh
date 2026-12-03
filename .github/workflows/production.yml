@@ -1,16 +1,12 @@
-name: Promote verified release to production
+name: Verify and observe native production release
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
     inputs:
-      release_sha:
-        description: Exact 40-character SHA already healthy on staging and reachable from main
-        type: string
-        required: true
       staging_run_id:
-        description: Successful CI and staging run ID (blank discovers the matching run)
+        description: Successful staging run for current main SHA (blank discovers it)
         type: string
         required: false
 
@@ -22,8 +18,7 @@ defaults:
   run:
     shell: bash
 
-# All production mutations, including incident and rollback, share this group.
-# A running mutation is never cancelled halfway through deployment.
+# GitHub verifies and observes. Cloudflare Workers Builds performs deployment.
 concurrency:
   group: ie104-seminar-production
   cancel-in-progress: false
@@ -34,6 +29,11 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Native production Builds waits for this exact job, so configured reviewers
+    # gate the real deployment here, before the observing job can run.
+    environment:
+      name: production
+      url: https://hhhh.dquockhanh2006.workers.dev
     outputs:
       candidate_sha: ${{ steps.gate.outputs.candidate_sha }}
       staging_run_id: ${{ steps.gate.outputs.staging_run_id }}
@@ -52,7 +52,7 @@ jobs:
         id: gate
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          CANDIDATE_SHA: ${{ github.event_name == 'push' && github.sha || inputs.release_sha }}
+          CANDIDATE_SHA: ${{ github.sha }}
           STAGING_RUN_ID: ${{ inputs.staging_run_id }}
         run: node scripts/release-verify.mjs promote --sha "$CANDIDATE_SHA" --run "$STAGING_RUN_ID"
       - name: Download that exact run's observed release metadata
@@ -81,10 +81,6 @@ jobs:
     needs: verify_release
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # Approval happens here only if reviewers are configured in repository settings.
-    environment:
-      name: production
-      url: ${{ steps.deploy.outputs.url }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -97,44 +93,20 @@ jobs:
         env:
           CANDIDATE_SHA: ${{ needs.verify_release.outputs.candidate_sha }}
         run: node scripts/release-record.mjs --phase production --sha "$CANDIDATE_SHA"
-      - name: Recheck GitHub evidence after the environment gate
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          CANDIDATE_SHA: ${{ needs.verify_release.outputs.candidate_sha }}
-          STAGING_RUN_ID: ${{ needs.verify_release.outputs.staging_run_id }}
-        run: node scripts/release-verify.mjs promote --sha "$CANDIDATE_SHA" --run "$STAGING_RUN_ID"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: staging-release-${{ needs.verify_release.outputs.staging_run_id }}-${{ needs.verify_release.outputs.staging_run_attempt }}
-          run-id: ${{ needs.verify_release.outputs.staging_run_id }}
-          github-token: ${{ github.token }}
-          path: .incoming/staging
-      - name: Recheck live staging immediately before release
-        env:
-          CANDIDATE_SHA: ${{ needs.verify_release.outputs.candidate_sha }}
-          STAGING_RUN_ID: ${{ needs.verify_release.outputs.staging_run_id }}
-        run: node scripts/release-verify.mjs staging-metadata --file .incoming/staging/staging-release.json --sha "$CANDIDATE_SHA" --run "$STAGING_RUN_ID"
       - name: Checkout only the verified immutable candidate
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ needs.verify_release.outputs.candidate_sha }}
           path: candidate
           persist-credentials: false
-      - name: Rebuild and recheck that candidate with its locked dependencies
+      - name: Install the exact candidate's recording dependencies
         working-directory: candidate
-        run: |
-          npm ci
-          npm run check
-          npm test
-          npm run build
-      - name: Deploy production and run real HTTPS smoke
-        id: deploy
+        run: npm ci
+      - name: Observe native Cloudflare production and run real HTTPS smoke
+        id: observe
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CANDIDATE_SHA: ${{ needs.verify_release.outputs.candidate_sha }}
-          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
-        run: node scripts/release-cloudflare.mjs deploy --environment production --sha "$CANDIDATE_SHA" --url "$PRODUCTION_URL" --project candidate
+        run: node scripts/release-observe.mjs release --environment production --sha "$CANDIDATE_SHA" --timeout-ms 900000
       - name: Install browser to record the real production release
         working-directory: candidate
         run: npx playwright install --with-deps chromium
@@ -142,7 +114,7 @@ jobs:
         working-directory: candidate
         env:
           CI: 'true'
-          BASE_URL: ${{ steps.deploy.outputs.url }}
+          BASE_URL: ${{ steps.observe.outputs.url }}
           EXPECTED_ENVIRONMENT: production
           EXPECTED_RELEASE_ID: ${{ needs.verify_release.outputs.candidate_sha }}
           EXPECTED_STATE: healthy

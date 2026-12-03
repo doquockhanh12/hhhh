@@ -12,7 +12,7 @@
     "dev:workers": "node scripts/dev.mjs",
     "build": "node scripts/build.mjs",
     "check": "node scripts/check.mjs",
-    "test": "node --test tests/quote.test.mjs tests/worker.test.mjs",
+    "test": "node --test tests/quote.test.mjs tests/worker.test.mjs tests/native-release.test.mjs",
     "test:integration": "node scripts/integration-http.mjs",
     "test:e2e": "playwright test",
     "record:e2e": "node scripts/record-e2e.mjs",
@@ -27,5 +27,10 @@
   "devDependencies": {
     "@playwright/test": "1.65.2",
     "wrangler": "4.170.0"
+  },
+  "overrides": {
+    "miniflare@5.20261129.0-beta": {
+      "ws": "8.23.0"
+    }
   }
 }

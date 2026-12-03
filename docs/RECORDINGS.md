@@ -6,7 +6,7 @@ Các video trong quy trình này ghi lại trình duyệt mở ứng dụng và 
 
 | Phần | Runtime và ý nghĩa |
 | --- | --- |
-| `npm test` | Node chạy 13 test nghiệp vụ và Worker Request/Response, không mở cổng HTTP |
+| `npm test` | Node kiểm tra nghiệp vụ, Worker Request/Response và gate phát hành; không mở cổng HTTP |
 | `npm run test:integration` | GitHub CI/máy cá nhân khởi động Wrangler local và gửi HTTP thật tới workerd, kiểm tra cả static asset và API |
 | `npm run record:e2e` không có `BASE_URL` | GitHub CI/máy cá nhân khởi động `dev:workers`, mở Chromium thật, kiểm tra và quay ứng dụng local trên workerd |
 | `npm run record:e2e` có `BASE_URL` | Chromium truy cập deployment thực tế tại URL được cung cấp, không khởi động server local |
@@ -52,9 +52,9 @@ Với `EXPECTED_STATE=recovery`, test mở deployment khi đang 503, gọi báo 
 evidence/e2e/recovery-observed-incident.json
 ```
 
-Workflow chỉ bắt đầu rollback sau khi marker này tồn tại. Marker chứa timestamp, URL, HTTP 503, release ID và request ID đã quan sát. Script xóa marker cũ trước một lần quay recovery để tránh dùng nhầm bằng chứng.
+Workflow chỉ báo sẵn sàng cho người điều phối rollback sau khi marker này tồn tại. Marker chứa timestamp, URL, HTTP 503, release ID và request ID đã quan sát. Script xóa marker cũ trước một lần quay recovery để tránh dùng nhầm bằng chứng.
 
-Test giữ nguyên browser context, theo dõi health qua HTTP thật và chờ bản có `EXPECTED_RELEASE_ID` trả 200/`ok`. Nó tiếp tục bấm tính học phí và yêu cầu 90.000 đồng. Nếu chưa phục hồi, test hết thời gian và fail. Bộ test không đổi biến trên server hoặc tự thực hiện rollback; workflow triển khai quản lý thao tác đó.
+Test giữ nguyên browser context, theo dõi health qua HTTP thật và chờ bản có `EXPECTED_RELEASE_ID` trả 200/`ok`. Nó tiếp tục bấm tính học phí và yêu cầu 90.000 đồng. Nếu chưa phục hồi, test hết thời gian và fail. Bộ test không đổi biến trên server hoặc tự thực hiện rollback; trong luồng native, người điều phối dùng Cloudflare plugin/API để khôi phục version đã lưu sau tín hiệu readiness.
 
 ## Giữ bằng chứng kể cả khi CI đỏ
 

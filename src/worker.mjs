@@ -10,9 +10,11 @@ const COURSES = [
 function contextFor(env = {}) {
   const environment = String(env.ENVIRONMENT || 'local');
   const incident = String(env.DEMO_INCIDENT || 'none');
+  const actualVersion = env.CF_VERSION_METADATA?.id;
   return {
     environment: ENVIRONMENTS.has(environment) ? environment : 'invalid',
     releaseId: String(env.RELEASE_ID || 'local').slice(0, 80),
+    versionId: typeof actualVersion === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(actualVersion) ? actualVersion : null,
     requestId: crypto.randomUUID(),
     observedAt: new Date().toISOString(),
     degraded: incident === 'quote-unavailable' || !ENVIRONMENTS.has(environment) || !['none', 'quote-unavailable'].includes(incident)
@@ -20,7 +22,7 @@ function contextFor(env = {}) {
 }
 
 function responseJson(payload, status, info) {
-  return new Response(JSON.stringify({ ...payload, environment: info.environment, releaseId: info.releaseId, requestId: info.requestId, observedAt: info.observedAt }, null, 2), {
+  return new Response(JSON.stringify({ ...payload, environment: info.environment, releaseId: info.releaseId, versionId: info.versionId, requestId: info.requestId, observedAt: info.observedAt }, null, 2), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',

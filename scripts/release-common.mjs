@@ -4,7 +4,11 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export const WORKERS = Object.freeze({ staging: 'ie104-seminar-staging', production: 'ie104-seminar-production' });
+export const WORKERS = Object.freeze({ staging: 'hhhh-staging', production: 'hhhh' });
+export const WORKER_URLS = Object.freeze({
+  staging: 'https://hhhh-staging.dquockhanh2006.workers.dev',
+  production: 'https://hhhh.dquockhanh2006.workers.dev'
+});
 
 export function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -36,10 +40,9 @@ export function runId(value) {
 }
 
 export function target(value, environment) {
-  assert(environment in WORKERS, 'Only the dedicated staging and production demo Workers are supported.');
+  assert(Object.hasOwn(WORKERS, environment), 'Only the dedicated staging and production demo Workers are supported.');
   const url = new URL(value);
-  const expected = new RegExp(`^${WORKERS[environment]}\\.[a-z0-9-]+\\.workers\\.dev$`);
-  assert(url.protocol === 'https:' && expected.test(url.hostname) && !url.port && !url.username && !url.password && !url.search && !url.hash && url.pathname === '/', `Use the HTTPS workers.dev URL of ${WORKERS[environment]}. Custom domains and other Workers are intentionally unsupported by this drill.`);
+  assert(url.origin === WORKER_URLS[environment] && !url.port && !url.username && !url.password && !url.search && !url.hash && url.pathname === '/', `Use the verified demo URL ${WORKER_URLS[environment]}. Other accounts and Workers are unsupported by this drill.`);
   return url.origin;
 }
 
@@ -122,6 +125,7 @@ export async function checkedProject(project = ROOT) {
   for (const environment of ['staging', 'production']) {
     const env = config.env?.[environment];
     assert(env?.name === WORKERS[environment] && env.workers_dev === true, 'Worker names must remain the dedicated seminar Workers.');
+    assert(env.version_metadata?.binding === 'CF_VERSION_METADATA', 'Each deployed environment must expose its actual Cloudflare version metadata binding.');
     assert(env.vars?.ENVIRONMENT === environment && env.vars?.DEMO_INCIDENT === 'none', 'Commit healthy environment configuration; inject faults only through the dedicated incident workflow.');
     for (const field of ['route', 'routes', 'kv_namespaces', 'r2_buckets', 'd1_databases', 'durable_objects', 'services', 'dispatch_namespaces']) {
       assert(!(field in config) && !(field in env), `The isolated seminar demo does not permit ${field}.`);

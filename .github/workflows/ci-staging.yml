@@ -35,6 +35,10 @@ jobs:
         run: node scripts/release-record.mjs --phase ci
       - name: Install pinned dependencies
         run: npm ci 2>&1 | tee evidence/npm-ci.txt
+      - name: Audit installed dependencies for high or critical advisories
+        id: audit
+        continue-on-error: true # Preserve later test/video evidence; the required quality gate checks the actual outcome.
+        run: npm audit --audit-level=high --json | tee evidence/dependency-audit.json
       - name: Check source and workflow helper syntax
         id: check
         run: npm run check 2>&1 | tee evidence/check.txt
@@ -70,6 +74,7 @@ jobs:
       - name: Required quality gate — any failed or skipped check keeps CI red
         if: always()
         env:
+          AUDIT_RESULT: ${{ steps.audit.outcome }}
           CHECK_RESULT: ${{ steps.check.outcome }}
           UNIT_RESULT: ${{ steps.unit.outcome }}
           BUILD_RESULT: ${{ steps.build.outcome }}
@@ -79,7 +84,7 @@ jobs:
         run: |
           node --input-type=module <<'JS'
           import { mkdirSync, writeFileSync } from 'node:fs';
-          const names = ['CHECK_RESULT', 'UNIT_RESULT', 'BUILD_RESULT', 'HTTP_RESULT', 'E2E_RESULT', 'BUNDLE_RESULT'];
+          const names = ['AUDIT_RESULT', 'CHECK_RESULT', 'UNIT_RESULT', 'BUILD_RESULT', 'HTTP_RESULT', 'E2E_RESULT', 'BUNDLE_RESULT'];
           const gates = Object.fromEntries(names.map(name => [name, process.env[name] || 'skipped']));
           const passed = Object.values(gates).every(value => value === 'success');
           mkdirSync('evidence', { recursive: true });
@@ -104,12 +109,10 @@ jobs:
     needs: ci
     if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     environment:
       name: staging
-      url: ${{ steps.deploy.outputs.url }}
-    env:
-      STAGING_URL: ${{ vars.STAGING_URL }}
+      url: https://hhhh-staging.dquockhanh2006.workers.dev
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -122,20 +125,17 @@ jobs:
       - name: Record actual staging context
         run: node scripts/release-record.mjs --phase staging
       - run: npm ci 2>&1 | tee evidence/npm-ci-staging.txt
-      - run: npm run build 2>&1 | tee evidence/build-staging.txt
-      - name: Deploy the tested immutable SHA and run real HTTPS smoke
-        id: deploy
+      - name: Observe native Cloudflare staging deployment and run real HTTPS smoke
+        id: observe
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           RELEASE_SHA: ${{ github.sha }}
-        run: node scripts/release-cloudflare.mjs deploy --environment staging --sha "$RELEASE_SHA" --url "$STAGING_URL"
+        run: node scripts/release-observe.mjs release --environment staging --sha "$RELEASE_SHA" --timeout-ms 900000
       - name: Install browser for deployed staging evidence
         run: npx playwright install --with-deps chromium 2>&1 | tee evidence/browser-install-staging.txt
       - name: Record real deployed staging behavior
         env:
           CI: 'true'
-          BASE_URL: ${{ steps.deploy.outputs.url }}
+          BASE_URL: ${{ steps.observe.outputs.url }}
           EXPECTED_ENVIRONMENT: staging
           EXPECTED_RELEASE_ID: ${{ github.sha }}
           EXPECTED_STATE: healthy
