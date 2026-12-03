@@ -117,6 +117,10 @@ $('quote-form').addEventListener('submit', async event => {
   }
 });
 
+$('seminar-offer').addEventListener('click', () => {
+  $('discount').value = '10';
+  updatePreview();
+});
 $('price').addEventListener('input', updatePreview);
 $('discount').addEventListener('input', updatePreview);
 $('refresh-health').addEventListener('click', refreshHealth);
