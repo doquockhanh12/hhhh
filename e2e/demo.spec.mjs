@@ -60,6 +60,10 @@ async function identify(page, requiredState = 'healthy', release = expectedRelea
 async function quoteThroughUI(page, price = '100000', discount = '10') {
   await page.getByLabel('Học phí gốc (đồng)', { exact: true }).fill(price);
   await page.getByLabel('Mức giảm (%)', { exact: true }).fill(discount);
+  return submitQuote(page);
+}
+
+async function submitQuote(page) {
   await page.locator('#quote-form').scrollIntoViewIfNeeded();
   await briefPause(page);
   const responsePromise = page.waitForResponse(response => new URL(response.url()).pathname === '/api/quote' && response.request().method() === 'POST');
@@ -74,9 +78,15 @@ async function quoteThroughUI(page, price = '100000', discount = '10') {
 
 (state === 'healthy' ? test : test.skip)('healthy quote and release identity', async ({ page }) => {
   await identify(page);
-  const first = await quoteThroughUI(page);
+  await page.getByLabel('Học phí gốc (đồng)', { exact: true }).fill('100000');
+  const discount = page.getByLabel('Mức giảm (%)', { exact: true });
+  await discount.fill('0');
+  await page.getByRole('button', { name: /Áp dụng ưu đãi 10%/ }).click();
+  await expect(discount).toHaveValue('10');
+  const first = await submitQuote(page);
   expect(first.status).toBe(200);
   expect(first.body.quote.total).toBe(90000);
+  await expect(page.locator('#browser-total')).toContainText('90.000');
   await expect(page.locator('#server-total')).toContainText('90.000');
   await page.getByText('Xem JSON phản hồi', { exact: true }).click();
   await briefPause(page);
