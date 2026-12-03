@@ -82,13 +82,14 @@ export async function deployHealthy({ environment, release, url, project = ROOT 
   return record;
 }
 
-export async function injectIncident({ release, url, project = ROOT }) {
+export async function injectIncident({ release, url, expectedVersion, project = ROOT }) {
   sha(release);
   const endpoint = target(url, 'production');
   const source = await checkedProject(project);
   await expectedCheckout(source, release);
   await healthySmoke(endpoint, 'production', release, 'evidence/production-before-incident-smoke');
   const active = await activeVersion('production', source);
+  assert(active.versionId === versionId(expectedVersion), 'Production version changed after the verified release artifact. No incident was injected.');
   const baseline = {
     schemaVersion: 1,
     kind: 'known-good-before-disclosed-incident',
@@ -112,6 +113,18 @@ export async function injectIncident({ release, url, project = ROOT }) {
     baseline.incidentVersionId = incidentActive.versionId;
     baseline.incidentDeploymentId = incidentActive.deploymentId;
     baseline.incidentDeployedAt = new Date().toISOString();
+    await jsonFile('evidence/known-good-production.json', baseline);
+    const attempts = [];
+    for (let attempt = 1; attempt <= 8; attempt++) {
+      const health = await recordRequest(endpoint, '/api/health');
+      const quote = await recordRequest(endpoint, '/api/quote', { method: 'POST', body: { price: 100000, discountPercent: 10 } });
+      const ready = [health, quote].every(item => item.httpStatus === 503 && item.body?.environment === 'production' && item.body?.releaseId === release) && health.body?.status === 'degraded';
+      attempts.push({ attempt, ready, health, quote });
+      await jsonFile('evidence/production-incident-readiness.json', { passed: ready, attempts });
+      if (ready) { baseline.incidentObservedAt = new Date().toISOString(); break; }
+      if (attempt < 8) await setTimeout(3000);
+    }
+    assert(baseline.incidentObservedAt, 'Incident version was deployed but HTTP 503 was not confirmed in time. Use the captured version evidence to restore; do not claim a recorded incident.');
     console.log(`Known-good version: ${baseline.knownGoodVersionId}`);
     console.log(`Disclosed incident version: ${baseline.incidentVersionId}`);
     await summary(`### Deliberate incident on the dedicated seminar Worker\n\nKnown-good version: \`${baseline.knownGoodVersionId}\`\n\nIncident version: \`${baseline.incidentVersionId}\`\n\nSource commit is unchanged; the new version deliberately sets \`DEMO_INCIDENT=quote-unavailable\`. The following smoke step must report the real HTTP failure. Restore the captured known-good version using the rollback workflow.`);
@@ -169,7 +182,7 @@ async function main() {
   const mode = process.argv[2];
   const args = options(process.argv.slice(3));
   if (mode === 'deploy') return deployHealthy({ environment: args.environment, release: args.sha, url: args.url, project: args.project || ROOT });
-  if (mode === 'incident') return injectIncident({ release: args.sha, url: args.url, project: args.project || ROOT });
+  if (mode === 'incident') return injectIncident({ release: args.sha, url: args.url, expectedVersion: args['expected-version'], project: args.project || ROOT });
   throw new Error('Use: release-cloudflare.mjs deploy --environment staging|production --sha SHA --url URL [--project directory], or incident --sha SHA --url URL.');
 }
 

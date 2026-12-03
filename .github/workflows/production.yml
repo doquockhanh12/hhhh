@@ -1,0 +1,169 @@
+name: Promote verified release to production
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: Exact 40-character SHA already healthy on staging and reachable from main
+        type: string
+        required: true
+      staging_run_id:
+        description: Successful CI and staging run ID (blank discovers the matching run)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash
+
+# All production mutations, including incident and rollback, share this group.
+# A running mutation is never cancelled halfway through deployment.
+concurrency:
+  group: ie104-seminar-production
+  cancel-in-progress: false
+
+jobs:
+  verify_release:
+    name: verify_release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      candidate_sha: ${{ steps.gate.outputs.candidate_sha }}
+      staging_run_id: ${{ steps.gate.outputs.staging_run_id }}
+      staging_run_attempt: ${{ steps.gate.outputs.staging_run_attempt }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - name: Record the release request
+        run: node scripts/release-record.mjs --phase production-verification
+      - name: Verify exact SHA and real green staging workflow
+        id: gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CANDIDATE_SHA: ${{ github.event_name == 'push' && github.sha || inputs.release_sha }}
+          STAGING_RUN_ID: ${{ inputs.staging_run_id }}
+        run: node scripts/release-verify.mjs promote --sha "$CANDIDATE_SHA" --run "$STAGING_RUN_ID"
+      - name: Download that exact run's observed release metadata
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: staging-release-${{ steps.gate.outputs.staging_run_id }}-${{ steps.gate.outputs.staging_run_attempt }}
+          run-id: ${{ steps.gate.outputs.staging_run_id }}
+          github-token: ${{ github.token }}
+          path: .incoming/staging
+      - name: Verify the currently healthy staging URL and SHA
+        env:
+          CANDIDATE_SHA: ${{ steps.gate.outputs.candidate_sha }}
+          STAGING_RUN_ID: ${{ steps.gate.outputs.staging_run_id }}
+        run: node scripts/release-verify.mjs staging-metadata --file .incoming/staging/staging-release.json --sha "$CANDIDATE_SHA" --run "$STAGING_RUN_ID"
+      - name: Preserve verification failures as well as successes
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: production-gates-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
+
+  deploy_production:
+    name: deploy_production
+    needs: verify_release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Approval happens here only if reviewers are configured in repository settings.
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - name: Record production context
+        env:
+          CANDIDATE_SHA: ${{ needs.verify_release.outputs.candidate_sha }}
+        run: node scripts/release-record.mjs --phase production --sha "$CANDIDATE_SHA"
+      - name: Recheck GitHub evidence after the environment gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CANDIDATE_SHA: ${{ needs.verify_release.outputs.candidate_sha }}
+          STAGING_RUN_ID: ${{ needs.verify_release.outputs.staging_run_id }}
+        run: node scripts/release-verify.mjs promote --sha "$CANDIDATE_SHA" --run "$STAGING_RUN_ID"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: staging-release-${{ needs.verify_release.outputs.staging_run_id }}-${{ needs.verify_release.outputs.staging_run_attempt }}
+          run-id: ${{ needs.verify_release.outputs.staging_run_id }}
+          github-token: ${{ github.token }}
+          path: .incoming/staging
+      - name: Recheck live staging immediately before release
+        env:
+          CANDIDATE_SHA: ${{ needs.verify_release.outputs.candidate_sha }}
+          STAGING_RUN_ID: ${{ needs.verify_release.outputs.staging_run_id }}
+        run: node scripts/release-verify.mjs staging-metadata --file .incoming/staging/staging-release.json --sha "$CANDIDATE_SHA" --run "$STAGING_RUN_ID"
+      - name: Checkout only the verified immutable candidate
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.verify_release.outputs.candidate_sha }}
+          path: candidate
+          persist-credentials: false
+      - name: Rebuild and recheck that candidate with its locked dependencies
+        working-directory: candidate
+        run: |
+          npm ci
+          npm run check
+          npm test
+          npm run build
+      - name: Deploy production and run real HTTPS smoke
+        id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CANDIDATE_SHA: ${{ needs.verify_release.outputs.candidate_sha }}
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+        run: node scripts/release-cloudflare.mjs deploy --environment production --sha "$CANDIDATE_SHA" --url "$PRODUCTION_URL" --project candidate
+      - name: Install browser to record the real production release
+        working-directory: candidate
+        run: npx playwright install --with-deps chromium
+      - name: Record actual production behavior
+        working-directory: candidate
+        env:
+          CI: 'true'
+          BASE_URL: ${{ steps.deploy.outputs.url }}
+          EXPECTED_ENVIRONMENT: production
+          EXPECTED_RELEASE_ID: ${{ needs.verify_release.outputs.candidate_sha }}
+          EXPECTED_STATE: healthy
+        run: npm run record:e2e
+      - name: Preserve actual production evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: production-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/
+            candidate/evidence/
+            candidate/test-results/
+            candidate/playwright-report/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Preserve exact observed production metadata
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: production-release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/production-release.json
+          if-no-files-found: warn
+          retention-days: 14

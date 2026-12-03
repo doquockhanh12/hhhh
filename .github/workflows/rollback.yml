@@ -1,0 +1,105 @@
+name: Restore captured known-good production version
+
+on:
+  push:
+    branches: [demo/production-rollback]
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: Source SHA of the observed known-good production release
+        type: string
+        required: true
+      incident_run_id:
+        description: Real incident workflow run containing the known-good artifact
+        type: string
+        required: true
+      known_good_version_id:
+        description: Exact Cloudflare version UUID saved before that incident
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ie104-seminar-production
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    name: rollback
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - name: Checkout trusted operation scripts from main
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - name: Record rollback request
+        run: node scripts/release-record.mjs --phase production-rollback
+      - name: Verify explicit rollback and real incident run
+        id: operation
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          INPUT_RELEASE_SHA: ${{ inputs.release_sha }}
+          INPUT_INCIDENT_RUN_ID: ${{ inputs.incident_run_id }}
+          INPUT_KNOWN_GOOD_VERSION_ID: ${{ inputs.known_good_version_id }}
+        run: node scripts/release-verify.mjs operation --operation rollback
+      - name: Download the observed known-good version from that exact run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: known-good-production-${{ steps.operation.outputs.source_run_id }}-${{ steps.operation.outputs.source_run_attempt }}
+          run-id: ${{ steps.operation.outputs.source_run_id }}
+          github-token: ${{ github.token }}
+          path: .incoming/incident
+      - name: Cross-check the explicit version against the captured evidence
+        id: baseline
+        env:
+          RELEASE_SHA: ${{ steps.operation.outputs.release_sha }}
+          INCIDENT_RUN_ID: ${{ steps.operation.outputs.source_run_id }}
+          VERSION_ID: ${{ steps.operation.outputs.known_good_version_id }}
+        run: node scripts/release-verify.mjs rollback-metadata --file .incoming/incident/known-good-production.json --sha "$RELEASE_SHA" --run "$INCIDENT_RUN_ID" --version "$VERSION_ID"
+      - name: Checkout known-good application for the continuous recovery recording
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ steps.operation.outputs.release_sha }}
+          path: candidate
+          persist-credentials: false
+      - name: Prepare pinned CLI and browser
+        working-directory: candidate
+        run: |
+          npm ci
+          npm run build
+          npx playwright install --with-deps chromium
+      - name: Record real 503, restore the explicit version, and verify real recovery
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RELEASE_SHA: ${{ steps.operation.outputs.release_sha }}
+          INCIDENT_RUN_ID: ${{ steps.operation.outputs.source_run_id }}
+          VERSION_ID: ${{ steps.operation.outputs.known_good_version_id }}
+          PRODUCTION_URL: ${{ steps.baseline.outputs.url }}
+        run: node scripts/release-recovery.mjs --file .incoming/incident/known-good-production.json --sha "$RELEASE_SHA" --run "$INCIDENT_RUN_ID" --version "$VERSION_ID" --url "$PRODUCTION_URL" --project candidate
+      - name: Preserve actual rollback, smoke and continuous browser evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: rollback-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/
+            candidate/evidence/
+            candidate/test-results/
+            candidate/playwright-report/
+          if-no-files-found: warn
+          retention-days: 14
